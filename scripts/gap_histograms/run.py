@@ -549,15 +549,94 @@ def item3(out: Path, ys: list[int], prov: dict) -> None:
     print(json.dumps(checks, indent=1), flush=True)
 
 
+README_4 = (
+    """# Item 4: the random model
+"""
+    + README_COMMON
+    + """
+Here the elements are the model primes of one realization, defined in
+scripts/gap_histograms/random_model.py (at the commit in the manifest): level y,
+q = prod_{{p <= y}} p, rho = prod_{{p <= y}} (1 - 1/p); a uniformly random class
+c_p mod p struck out for each prime p <= y; each surviving n >= n0 (n0 the least
+integer >= 3 with rho log n0 >= 1) kept with probability 1/(rho log n),
+independently. y = 1 is Cramer's model. Window (10^12, 10^12 + 10^9].
+
+Every random choice is a function of (seed, n), so each realization can be
+regenerated exactly from the seeds recorded in the manifest ("realization":
+the SeedSequence entropies, the Philox key, the struck classes, rho and n0).
+
+## Files, per folder y{{y}}/seed{{s}}
+
+- C_r.csv, Z.csv, P.csv, tables.npz: as in item 1, with "prime" read as "model
+  prime", for that one realization (not pooled).
+"""
+)
+
+LEVELS = [1, 2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 50, 100, 300, 1000]
+
+
+def _model_job(args: tuple[int, int, int, int]) -> tuple[int, int, Tables, float]:
+    from random_model import RandomModel
+
+    y, seed, a, b = args
+    t = time.perf_counter()
+    T = window_tables(a, b, RandomModel(y, seed), PARAMS, engine="numba")  # type: ignore[arg-type]
+    return y, seed, T, time.perf_counter() - t
+
+
+def item4(out: Path, levels: list[int], seeds: int, n: int, prov: dict) -> None:
+    """Item 4: the random model at each level, seeds 0 .. seeds - 1, window (10^12, 10^12 + n]."""
+    from random_model import RandomModel
+
+    (out / "item4").mkdir(parents=True, exist_ok=True)
+    (out / "item4" / "README.md").write_text(README_4.format(elements="the model primes"))
+    a, b = 10**12, 10**12 + n
+    entries: list[dict] = []
+    checks: list[dict] = []
+    for y in levels:  # numba against numpy on a sub-window, seed 0 of each level
+        el = RandomModel(y, 0)
+        c = engine_check(a, a + 2 * 10**5, el)  # type: ignore[arg-type]
+        checks.append({"y": y, "seed": 0, **c})
+    jobs = [(y, s, a, b) for y in levels for s in range(seeds)]
+    t0 = time.perf_counter()
+    with ProcessPoolExecutor(WORKERS) as pool:
+        for y, s, T, dt in pool.map(_model_job, jobs):
+            files = write_window(T, out / "item4" / f"y{y}" / f"seed{s:02d}", None)
+            c = {"y": y, "seed": s, "n_model_primes": T.n_elements, **sum_checks(T)}
+            c.pop("kappa_close_calls")
+            checks.append(c)
+            base = {
+                "window": [a, b],
+                "n_model_primes": T.n_elements,
+                "realization": RandomModel(y, s).describe(),
+                "params": params_dict(PARAMS),
+                "cpu_s": round(dt, 1),
+                **prov,
+            }
+            entries += record(files, out / "item4", base)
+            print(f"  y={y} seed={s}: {T.n_elements} model primes, {dt:.0f} s", flush=True)
+    manifest = {
+        "files": entries,
+        "checks": checks,
+        "wall_s": round(time.perf_counter() - t0, 1),
+    }
+    (out / "item4" / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
+    bad = [c for c in checks if not all(v for k, v in c.items() if isinstance(v, bool))]
+    print(f"{len(checks)} checks, {len(bad)} failed: {bad}", flush=True)
+
+
 def main() -> None:
     """Parse the arguments and run one item."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("out", type=Path)
-    ap.add_argument("item", choices=["item1", "item3"])
+    ap.add_argument("item", choices=["item1", "item3", "item4"])
     ap.add_argument("--max-exp", type=int, default=12)
     ap.add_argument("--far", type=int, nargs="*", default=[12, 13, 14, 15, 16])
     ap.add_argument("--far-n", type=int, default=10**10)
     ap.add_argument("--ys", type=int, nargs="*", default=[13, 17, 19, 23, 29, 31])
+    ap.add_argument("--levels", type=int, nargs="*", default=LEVELS)
+    ap.add_argument("--seeds", type=int, default=20)
+    ap.add_argument("--model-n", type=int, default=10**9)
     ap.add_argument("--allow-dirty", action="store_true")
     args = ap.parse_args()
     prov = provenance()
@@ -566,8 +645,10 @@ def main() -> None:
     t = time.perf_counter()
     if args.item == "item1":
         item1(args.out, args.max_exp, args.far, args.far_n, prov)
-    else:
+    elif args.item == "item3":
         item3(args.out, args.ys, prov)
+    else:
+        item4(args.out, args.levels, args.seeds, args.model_n, prov)
     print(f"done in {time.perf_counter() - t:.0f} s on pid {os.getpid()}")
 
 
