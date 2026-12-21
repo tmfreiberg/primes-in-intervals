@@ -43,6 +43,10 @@ book/*_files/
 # by this file (not by .git/info/exclude).
 excluded/
 
+# ---- Scratch ----
+# Temporary files of a working session, such as commit messages; never kept.
+/tmp/
+
 # ---- Update zips ----
 # Temporary archives, extracted in place and then deleted.
 /*-update-*.zip
