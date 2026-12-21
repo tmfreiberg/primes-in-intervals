@@ -31,7 +31,7 @@ fall within rounding of a tie is counted (``kappa_close``).
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from functools import lru_cache
 
@@ -301,7 +301,7 @@ class Tables:
         return max(r, int(nz[-1]) if nz.size else 0)
 
 
-def _process(T: Tables, P: np.ndarray, n: int) -> None:
+def _process_numpy(T: Tables, P: np.ndarray, n: int) -> None:
     """Add the elements ``P[0 .. n-1]`` of ``(T.a, T.b]`` to ``T``.
 
     ``P`` continues with the next ``rcap + 1`` elements (or the sentinel).
@@ -399,7 +399,13 @@ def _direct_z(T: Tables, elements: Elements, lo: int, hi: int) -> None:
         T.Zb[h] += np.bincount(X[:, h - 1], minlength=T.Zb.shape[1])[: T.Zb.shape[1]]
 
 
-def window_tables(a: int, b: int, elements: Elements, params: Params | None = None) -> Tables:
+def window_tables(
+    a: int,
+    b: int,
+    elements: Elements,
+    params: Params | None = None,
+    engine: str = "numpy",
+) -> Tables:
     """Exact tables for the elements ``p_k`` and integers ``n`` in ``(a, b]``.
 
     Parameters
@@ -410,6 +416,9 @@ def window_tables(a: int, b: int, elements: Elements, params: Params | None = No
         Primes, or integers coprime to a primorial.
     params : Params, optional
         Table sizes; the defaults are those of the request.
+    engine : {"numpy", "numba"}
+        ``"numpy"`` is the reference; ``"numba"`` (the ``research`` extra) gives
+        the same tables many times faster.
 
     Returns
     -------
@@ -422,6 +431,16 @@ def window_tables(a: int, b: int, elements: Elements, params: Params | None = No
     T = Tables(pr, with_log, a, b)
     if with_log and (pr.kjmax + 1) / pr.kden * math.log(b + pr.tail + 2) >= pr.Hmax:
         raise ValueError("kappa range reaches past Hmax; raise Hmax")
+    _process: Callable[[Tables, np.ndarray, int], None]
+    if engine == "numba":
+        from primes_in_intervals.gaps_fast import Kernel
+
+        kernel = Kernel(T)
+        _process = kernel
+    elif engine == "numpy":
+        _process = _process_numpy
+    else:
+        raise ValueError(f"unknown engine {engine!r}")
     hi = b + 1 + pr.tail
     buf = np.zeros(0, dtype=np.int64)
     first = None
@@ -440,6 +459,8 @@ def window_tables(a: int, b: int, elements: Elements, params: Params | None = No
     padded = np.concatenate([buf, np.full(pr.rcap + 1, SENTINEL, dtype=np.int64)])
     if n_own > 0:
         _process(T, padded, n_own)
+    if engine == "numba":
+        kernel.finish(T)
     # Partial gaps, counted directly: from a + 1 to the first element, and from
     # the last element of the window to b when its gap runs past b.
     p_first = first if first is not None else hi

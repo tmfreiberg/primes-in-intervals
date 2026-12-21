@@ -83,8 +83,8 @@ def _trim(A, M):
     return A[:, : M + 1]
 
 
-def check(a, b, el=PRIMES, pr=SMALL):
-    T = window_tables(a, b, el, pr)
+def check(a, b, el=PRIMES, pr=SMALL, engine="numpy"):
+    T = window_tables(a, b, el, pr, engine=engine)
     B = brute(a, b, el, pr)
     assert T.n_elements == B["n"]
     np.testing.assert_array_equal(T.Cin, B["Cin"])
