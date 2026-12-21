@@ -42,6 +42,9 @@ dev = [
     "nbclient>=0.11.0",
     "pyyaml",
 ]
+research = [
+    "numba>=0.68.1",
+]
 
 [project.scripts]
 primes-in-intervals = "primes_in_intervals.cli:main"
@@ -77,7 +80,7 @@ no_implicit_optional = true
 check_untyped_defs = true
 
 [[tool.mypy.overrides]]
-module = ["scipy.*", "matplotlib.*", "pandas.*", "mpmath.*"]
+module = ["scipy.*", "matplotlib.*", "pandas.*", "mpmath.*", "numba.*"]
 ignore_missing_imports = true
 
 [tool.deptry]
